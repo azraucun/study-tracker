@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import express from "express";
 import Task from "../models/Task.js";
 import Course from "../models/Course.js";
@@ -6,18 +7,72 @@ import HttpError from "../middleware/HttpError.js";
 const router = express.Router();
 
 router.get("/", async (req, res) => {
-  const tasks = await Task.find()
+  const {
+    status,
+    course,
+    page = "1",
+    limit = "10"
+  } = req.query;
+
+  const filter = {};
+
+  if (status !== undefined) {
+    if (!["todo", "doing", "done"].includes(status)) {
+      throw new HttpError(400, "Invalid status");
+    }
+
+    filter.status = status;
+  }
+
+  if (course !== undefined) {
+    if (!mongoose.isObjectIdOrHexString(course)) {
+      throw new HttpError(400, "Invalid course id");
+    }
+
+    filter.course = course;
+  }
+
+  const pageNumber = Number(page);
+  const limitNumber = Number(limit);
+
+  if (
+    typeof page !== "string" ||
+    !/^[1-9]\d*$/.test(page) ||
+    !Number.isSafeInteger(pageNumber)
+  ) {
+    throw new HttpError(400, "Invalid page");
+  }
+
+  if (
+    typeof limit !== "string" ||
+    !/^[1-9]\d*$/.test(limit) ||
+    !Number.isSafeInteger(limitNumber) ||
+    limitNumber > 50
+  ) {
+    throw new HttpError(400, "Invalid limit");
+  }
+
+  const skip = (pageNumber - 1) * limitNumber;
+
+  if (!Number.isSafeInteger(skip)) {
+    throw new HttpError(400, "Invalid page");
+  }
+
+  const total = await Task.countDocuments(filter);
+
+  const tasks = await Task.find(filter)
     .populate("course", "name code")
-    .sort({ createdAt: -1 });
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limitNumber);
 
   res.status(200).json({
     items: tasks,
-    page: 1,
-    limit: 10,
-    total: tasks.length
+    page: pageNumber,
+    limit: limitNumber,
+    total
   });
 });
-
 router.get("/:id", async (req, res) => {
   const task = await Task.findById(req.params.id)
     .populate("course", "name code");
